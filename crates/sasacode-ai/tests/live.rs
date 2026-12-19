@@ -37,6 +37,7 @@ async fn send(spec: &str, key: &str, messages: Vec<Message>, thinking: ThinkingL
     let req = Request {
         model,
         api_key: Some(key.to_string()),
+        conversation_id: None,
         system: "Use the add tool for arithmetic.".into(),
         messages,
         tools,

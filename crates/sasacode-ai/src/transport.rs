@@ -324,6 +324,7 @@ pub struct ApiClient {
     pub timeout: Duration,
     /// Defaults, auth and the model's headers, merged (lower-case names, later wins).
     headers: Vec<(String, String)>,
+    pub(crate) conversation_id: Option<String>,
     fetch: Option<Arc<dyn Fetch>>,
 }
 
@@ -344,6 +345,29 @@ fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
         Some(h) => h.1 = value.to_string(),
         None => headers.push((name, value.to_string())),
     }
+}
+
+/// Respect explicitly configured session headers (canonical first, then Command Code's aliases).
+fn command_code_session_header(headers: &mut Vec<(String, String)>, generated: &str) {
+    const HEADER: &str = "commandcode-session-id";
+    let id = [
+        HEADER,
+        "x-claude-code-session-id",
+        "session-id",
+        "session_id",
+        "x-session-affinity",
+        "x-deepseek-harness-session-id",
+        "agent-session-id",
+        "x-session-id",
+    ]
+    .iter()
+    .find_map(|name| {
+        headers
+            .iter()
+            .find(|(n, v)| n.as_str() == *name && !v.trim().is_empty())
+    })
+    .map_or_else(|| generated.to_owned(), |(_, v)| v.clone());
+    set_header(headers, HEADER, &id);
 }
 
 /// `readEnv`: trimmed, absent when empty.
@@ -454,6 +478,7 @@ impl ApiClient {
             max_retries,
             timeout: DEFAULT_TIMEOUT,
             headers,
+            conversation_id: None,
             fetch,
         }
     }
@@ -558,6 +583,17 @@ impl ApiClient {
         }
         for (n, v) in extra {
             set_header(&mut headers, n, v);
+        }
+        // Scope automatic metadata to the actual destination, not the configurable provider name.
+        if method == reqwest::Method::POST
+            && url.origin().ascii_serialization() == "https://api.commandcode.ai"
+            && matches!(
+                url.path(),
+                "/provider/v1/chat/completions" | "/provider/v1/responses" | "/provider/v1/messages"
+            )
+            && let Some(id) = &self.conversation_id
+        {
+            command_code_session_header(&mut headers, id);
         }
         // Neither key nor token: the credential chain, asked again for every attempt.
         let credentials = if self.flavor == Flavor::Anthropic

@@ -205,6 +205,147 @@ fn one_shot_runs_can_be_chained_with_r_id_p_no_tmux_needed() {
     assert!(request["messages"][1].to_string().contains("remember 42"));
 }
 
+/// Exercise the same headless runner used by `sasacode -p` and redirect outgoing requests to a
+/// local fake only after the real adapter has built the request for Command Code.
+#[tokio::test(flavor = "multi_thread")]
+async fn command_code_session_header_survives_turns_and_resume_but_not_fork_or_new() {
+    use futures::future::BoxFuture;
+    use sasacode_ai::provider::Fetch;
+    use sasacode_cli::headless::{OutputFormat, run_headless};
+    use sasacode_cli::setup::Harness;
+    use sasacode_plugin_api::{BeforeRequestResult, hook};
+
+    struct Loopback(url::Url);
+    impl Fetch for Loopback {
+        fn send(&self, mut req: reqwest::Request) -> BoxFuture<'static, anyhow::Result<reqwest::Response>> {
+            assert_eq!(
+                req.url().as_str(),
+                "https://api.commandcode.ai/provider/v1/chat/completions"
+            );
+            *req.url_mut() = self.0.clone();
+            Box::pin(async move { Ok(sasacode_ai::http::api_client().execute(req).await?) })
+        }
+    }
+
+    async fn prompt(h: &Harness, text: &str) {
+        let status = run_headless(
+            h,
+            text.into(),
+            OutputFormat::Text,
+            None::<tokio::io::Empty>,
+            Default::default(),
+        )
+        .await;
+        assert_eq!(status, 0);
+    }
+
+    let Some(t) = child() else { return };
+    t.config(&json!({
+        "providers": { "commandcode": provider("openai-chat", "https://api.commandcode.ai/provider/v1") },
+        "model": "commandcode/deepseek/deepseek-v4-flash",
+        "maxRetries": 0,
+        "plugins": { "disabled": ["openai-codex", "mcp", "skills"] },
+    }));
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let server = {
+        let received = received.clone();
+        TestServer::start(move |req| {
+            let Some(id) = req.header("commandcode-session-id") else {
+                return Res::text(400, "session_id_required");
+            };
+            let mut all = received.lock().unwrap();
+            all.push(id.to_string());
+            let model = "deepseek/deepseek-v4-flash";
+            if all.len() == 1 {
+                sse(sse_body(&[chunk(
+                    model,
+                    json!({
+                        "tool_calls": [{ "index": 0, "id": "read_1", "type": "function",
+                            "function": { "name": "read", "arguments": "{\"path\":\"dummy.txt\"}" } }]
+                    }),
+                    Some("tool_calls"),
+                )]))
+            } else {
+                if all.len() == 2 && !roles(&req.json()).iter().any(|role| role == "tool") {
+                    return Res::text(400, "expected follow-up after tool result");
+                }
+                sse(crate::support::sse_answer(model, "done"))
+            }
+        })
+    };
+    std::fs::write(Path::new(&t.cwd()).join("dummy.txt"), "fixture").unwrap();
+    let attach_mock = |h: &Harness| {
+        let fetch: Arc<dyn Fetch> = Arc::new(Loopback(server.url().parse().unwrap()));
+        h.agent.hooks().on::<hook::BeforeRequest, _, _>("mock", move |_, _| {
+            let fetch = Some(fetch.clone());
+            async move {
+                Ok(Some(BeforeRequestResult {
+                    fetch,
+                    ..Default::default()
+                }))
+            }
+        });
+    };
+
+    let first = setup(new(&t.cwd())).await.unwrap();
+    attach_mock(&first);
+    prompt(&first, "Read the fixture").await;
+    let session = first.agent.session().unwrap();
+    first.agent.prompt_text("Follow-up").await.unwrap();
+
+    let resumed = setup(SetupOptions {
+        resume: Some(session.id().into()),
+        ..new(&t.cwd())
+    })
+    .await
+    .unwrap();
+    attach_mock(&resumed);
+    prompt(&resumed, "Resume").await;
+    let read_only = setup(SetupOptions {
+        resume: Some(session.id().into()),
+        no_session: true,
+        ..new(&t.cwd())
+    })
+    .await
+    .unwrap();
+    attach_mock(&read_only);
+    let before = std::fs::read(session.path()).unwrap();
+    prompt(&read_only, "Resume without writing").await;
+    assert_eq!(std::fs::read(session.path()).unwrap(), before);
+
+    resumed.fork(2).await.unwrap();
+    resumed.agent.prompt_text("Fork").await.unwrap();
+    resumed.new_session().await.unwrap();
+    resumed.agent.prompt_text("New conversation").await.unwrap();
+
+    let ephemeral = setup(SetupOptions {
+        no_session: true,
+        ..new(&t.cwd())
+    })
+    .await
+    .unwrap();
+    attach_mock(&ephemeral);
+    ephemeral.agent.prompt_text("Unsaved").await.unwrap();
+    ephemeral.agent.prompt_text("Another turn").await.unwrap();
+    ephemeral.new_session().await.unwrap();
+    ephemeral.agent.prompt_text("New unsaved conversation").await.unwrap();
+
+    let seen = received.lock().unwrap();
+    assert_eq!(seen.len(), 10, "{seen:?}");
+    let original = &seen[0];
+    assert!(!original.is_empty());
+    assert!(seen[..5].iter().all(|id| id == original), "{seen:?}");
+    assert_eq!(seen[7], seen[8]);
+    assert_eq!(
+        [0, 5, 6, 7, 9]
+            .into_iter()
+            .map(|i| &seen[i])
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        5
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_session_a_resumed_conversation_is_read_and_nothing_more_is_written_to_it_33() {
     let Some(t) = child() else { return };

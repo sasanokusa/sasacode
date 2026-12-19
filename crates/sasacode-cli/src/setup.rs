@@ -828,8 +828,7 @@ impl Harness {
         let state = restore(&entries);
         self.agent.reset(state.messages.clone());
         // --no-session: the old conversation is read, and nothing more is written to it.
-        self.agent
-            .set_session(if self.opts.no_session { None } else { Some(file.clone()) });
+        self.agent.set_session_log(Some(file.clone()), !self.opts.no_session);
         // Record the repair, so restoring again (after more turns are appended) gives the same history.
         if state.repaired && !self.opts.no_session {
             file.append(&SessionEntry::Replace {

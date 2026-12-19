@@ -179,6 +179,7 @@ fn js_len(s: &str) -> usize {
 pub struct SessionFile {
     path: PathBuf,
     id: String,
+    pub(crate) conversation_id: String,
     state: Mutex<State>,
 }
 
@@ -200,11 +201,14 @@ struct State {
 }
 
 impl SessionFile {
-    fn new(path: PathBuf, id: String, secrets: Vec<String>) -> Self {
+    fn new(path: PathBuf, id: String, created_at: &str, secrets: Vec<String>) -> Self {
+        // Use the existing persisted fields, not the path (logs may move) or the short ID alone.
+        let conversation_id = format!("sasacode-{:x}", Sha256::digest(format!("{id}\0{created_at}")));
         let secrets = secrets.into_iter().filter(|s| js_len(s) >= 8).collect();
         SessionFile {
             path,
             id,
+            conversation_id,
             state: Mutex::new(State { secrets, header: None }),
         }
     }
@@ -217,7 +221,7 @@ impl SessionFile {
         let id: String = uuid::Uuid::new_v4().to_string().chars().take(8).collect();
         let created_at = iso_now();
         let path = dir.join(format!("{}_{id}.jsonl", created_at.replace([':', '.'], "-")));
-        let f = SessionFile::new(path, id.clone(), secrets);
+        let f = SessionFile::new(path, id.clone(), &created_at, secrets);
         f.lock().header = Some(SessionEntry::Session {
             version: SESSION_VERSION,
             id,
@@ -231,10 +235,10 @@ impl SessionFile {
     pub fn open(path: &Path, secrets: Vec<String>) -> anyhow::Result<(Arc<SessionFile>, Vec<SessionEntry>)> {
         repair_tail(path)?;
         let entries = read_entries(path)?;
-        let Some(SessionEntry::Session { id, .. }) = entries.first() else {
+        let Some(SessionEntry::Session { id, created_at, .. }) = entries.first() else {
             anyhow::bail!("{} is not a session file", path.display());
         };
-        let file = SessionFile::new(path.to_path_buf(), id.clone(), secrets);
+        let file = SessionFile::new(path.to_path_buf(), id.clone(), created_at, secrets);
         Ok((Arc::new(file), entries))
     }
 

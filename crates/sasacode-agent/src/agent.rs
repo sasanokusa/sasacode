@@ -208,6 +208,10 @@ pub fn response_room(model: &ModelInfo) -> u64 {
 /// Told what the user_prompt hooks made of a prompt (None: a plugin handled it).
 pub type Accepted = Box<dyn FnOnce(Option<Vec<UserContent>>) + Send>;
 
+fn conversation_id(session: Option<&SessionFile>) -> String {
+    session.map_or_else(|| uuid::Uuid::new_v4().to_string(), |s| s.conversation_id.clone())
+}
+
 type RunFuture = Shared<BoxFuture<'static, Result<StopCause, String>>>;
 type HaltFuture = Shared<BoxFuture<'static, ()>>;
 
@@ -219,6 +223,7 @@ struct State {
     system_prompt: String,
     permissions: Arc<PermissionPolicy>,
     session: Option<Arc<SessionFile>>,
+    conversation_id: String,
     max_turns: Option<u32>,
     approve: Option<ApproveFn>,
     tool_search: ToolSearchConfig,
@@ -281,6 +286,7 @@ impl Agent {
             system_prompt: opts.system_prompt.clone(),
             permissions: opts.permissions.clone().unwrap_or_default(),
             session: opts.session.clone(),
+            conversation_id: conversation_id(opts.session.as_deref()),
             max_turns: opts.max_turns,
             approve: opts.approve.clone(),
             tool_search: opts.tool_search.clone().unwrap_or_default(),
@@ -370,7 +376,13 @@ impl Agent {
         self.st().session.clone()
     }
     pub fn set_session(&self, s: Option<Arc<SessionFile>>) {
-        self.st().session = s;
+        self.set_session_log(s, true);
+    }
+    /// A read-only resume keeps the provider conversation identity, but does not append to the log.
+    pub fn set_session_log(&self, s: Option<Arc<SessionFile>>, writable: bool) {
+        let mut st = self.st();
+        st.conversation_id = conversation_id(s.as_deref());
+        st.session = s.filter(|_| writable);
     }
     pub fn max_turns(&self) -> Option<u32> {
         self.st().max_turns
@@ -541,6 +553,9 @@ impl Agent {
     pub fn reset(&self, messages: Vec<Message>) {
         let mut st = self.st();
         st.messages = messages;
+        if st.session.is_none() {
+            st.conversation_id = conversation_id(None);
+        }
         st.queued.clear();
         st.interrupted = false;
         st.generation += 1;
@@ -1024,13 +1039,14 @@ impl Agent {
 
     /// Stream one response. A stream_delta handler can end it early; that is reported as `stopped`.
     async fn stream(&self, signal: &CancellationToken) -> anyhow::Result<(AssistantMessage, Option<Stopped>)> {
-        let (model, mut system, thinking, session) = {
+        let (model, mut system, thinking, session, conversation_id) = {
             let st = self.st();
             (
                 st.model.clone(),
                 st.system_prompt.clone(),
                 st.thinking,
                 st.session.clone(),
+                st.conversation_id.clone(),
             )
         };
         let provider = get_provider(&model.api)?;
@@ -1101,6 +1117,7 @@ impl Agent {
         let mut stream = provider.stream(Request {
             model: model.clone(),
             api_key,
+            conversation_id: Some(conversation_id),
             system,
             messages,
             tools,
@@ -1224,6 +1241,8 @@ impl Agent {
         let mut stream = get_provider(&model.api)?.stream(Request {
             model: model.clone(),
             api_key: self.api_key(&model.provider).await,
+            // This side request has its own messages, outside the interactive conversation.
+            conversation_id: Some(conversation_id(None)),
             system: o.system,
             messages: o.messages,
             tools: Vec::new(),

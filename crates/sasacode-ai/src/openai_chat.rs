@@ -31,14 +31,16 @@ fn openrouter(m: &ModelInfo) -> bool {
 pub fn openai_client(req: &Request) -> ApiClient {
     // Local servers (Ollama, vLLM) accept any key; the SDK refused an empty one.
     let key = req.api_key.as_deref().filter(|k| !k.is_empty()).unwrap_or("none");
-    ApiClient::openai(
+    let mut client = ApiClient::openai(
         key,
         matches!(req.model.provider.as_str(), "openai" | "openai-chat"),
         req.model.base_url.as_deref().unwrap_or(OPENAI_BASE),
         req.max_retries.unwrap_or(8),
         req.model.headers.as_ref(),
         req.fetch.clone(),
-    )
+    );
+    client.conversation_id.clone_from(&req.conversation_id);
+    client
 }
 
 static OVERFLOW_TEXT: LazyLock<Regex> = LazyLock::new(|| {
@@ -719,6 +721,7 @@ mod tests {
         let req = Request {
             model,
             api_key: None,
+            conversation_id: None,
             system: String::new(),
             messages: vec![Message::user(vec![UserContent::text("x")])],
             tools: vec![],

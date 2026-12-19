@@ -566,6 +566,7 @@ mod tests {
         Request {
             model: model(),
             api_key: None,
+            conversation_id: None,
             system: String::new(),
             messages: Vec::new(),
             tools: Vec::new(),

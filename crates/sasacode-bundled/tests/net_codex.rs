@@ -301,6 +301,7 @@ async fn run(provider: &CodexProvider, extra: Extra) -> anyhow::Result<Vec<Strea
     let req = Request {
         model: model(),
         api_key: None,
+        conversation_id: None,
         system: "be brief".into(),
         messages: vec![Message::User(UserMessage {
             content: vec![UserContent::text("hello")],
