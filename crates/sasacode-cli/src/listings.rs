@@ -12,7 +12,8 @@ use serde_json::Value;
 
 use sasacode_agent::agent::{Agent, AgentOptions};
 use sasacode_agent::plugins::{PluginHost, PluginHostOptions};
-use sasacode_ai::{ModelInfo, fmt_tokens};
+use sasacode_ai::ModelInfo;
+use sasacode_host::fmt_tokens;
 use sasacode_host::{current_lang, plain_line, t};
 use sasacode_skills::{discover_skills_in, materialize_builtin_skills, project_skills_dir};
 

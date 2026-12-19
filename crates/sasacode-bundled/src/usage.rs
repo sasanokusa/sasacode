@@ -12,7 +12,8 @@ use indexmap::{IndexMap, IndexSet};
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
-use sasacode_ai::{Fetch, fmt_tokens};
+use sasacode_ai::Fetch;
+use sasacode_host::fmt_tokens;
 use sasacode_host::{Lang, SessionUsage, current_lang, load_session_index, t};
 use sasacode_plugin_api::{Command, CommandContext, NotifyLevel, PluginApi, SelectOption, hook, sasacode_home};
 

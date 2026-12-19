@@ -28,8 +28,8 @@ use sasacode_agent::permission::{PERMISSION_MODES, permission_mode_label};
 use sasacode_agent::plugins::PluginHost;
 use sasacode_agent::session::SessionEntry;
 use sasacode_agent::tool_exec::{ApprovalAnswer, ApprovalDecision, ApprovalRequest};
-use sasacode_ai::format::fmt_tokens;
 use sasacode_ai::{Message, ModelInfo, StopReason, StreamEvent, ThinkingLevel, ToolCall, UserContent, text_of_user};
+use sasacode_host::fmt_tokens;
 use sasacode_host::{current_lang, list_sessions, note_text, retranslate, set_lang, t};
 use sasacode_plugin_api::{
     Command, CommandContext, InputOptions, Lang, NotifyLevel, PermissionMode, SelectManyOptions, SelectOption,

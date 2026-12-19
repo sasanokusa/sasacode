@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use tokio::io::AsyncRead;
 
 use sasacode_agent::events::AgentEvent;
-use sasacode_ai::{Message, StopReason, StreamEvent, fmt_tokens};
+use sasacode_ai::{Message, StopReason, StreamEvent};
+use sasacode_host::fmt_tokens;
 use sasacode_host::t;
 use sasacode_plugin_api::{StopCause, UserContent};
 
