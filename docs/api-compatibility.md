@@ -22,6 +22,10 @@
 | MiMo互換 / GOATの`xiaomi/mimo-v2.6-flash` | tool-call assistantのreasoning_contentを全て保持。次user turnやtoolsを外した後にも履歴を残す | native docsには「推奨」と「必須」の記述差があるためtool-call continuityを保守的に保持。GOATは以前の修正版実行で再送を確認。native直結は未検証 |
 | Gemini / Azure / Bedrock固有API | 固有transportは未登録。互換routerまたは設定の`providers`経由 | native認証・専用schemaの動作保証なし |
 
+### Command Code のセッション ID
+
+[公式仕様](https://commandcode.ai/docs/provider#session-id)では、2026年12月23日 00:00 UTC から、GOAT・Pro・Maxで生成リクエストにセッション ID がなければ `400 session_id_required` を返す。sasacode は公式の Chat Completions・Responses・Messages にだけ `CommandCode-Session-Id` を自動で送る。同じ会話ではツール実行後・次ターン・再試行・再開（`-r --no-session` を含む）でも同じ値を使い、新規会話・fork は別の値を使う。保存しない会話も実行中は同じ値を使う。設定で明示したセッションヘッダーがある場合はその値を優先する。`/models` と Jev の `/systemone` は対象外。
+
 ## 再送の範囲
 
 新しいassistant messageはAPI・provider・model ID・実効baseURLのSHA-256 digestを保存する。再開後もこの一致が必要で、endpoint/model/API/provider切り替え時は署名/暗号化推論を送らない。秘密値や署名をdigestとして使わない。旧セッションは送信先の来歴がないため推論状態を再送せず、可視本文/tool履歴を維持する。権限・課金・認証アカウントの確認をこのdigestで代用することはできない。

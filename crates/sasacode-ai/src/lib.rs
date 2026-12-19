@@ -2,7 +2,6 @@
 
 pub mod anthropic;
 pub mod effort;
-pub mod format;
 pub mod http;
 pub mod json;
 pub mod openai_chat;
@@ -13,7 +12,6 @@ pub mod sse;
 pub mod transport;
 pub mod types;
 
-pub use format::*;
 pub use provider::*;
 pub use replay::*;
 pub use types::*;

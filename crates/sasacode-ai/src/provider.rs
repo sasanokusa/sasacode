@@ -41,6 +41,8 @@ pub async fn send(fetch: Option<&Arc<dyn Fetch>>, req: reqwest::Request) -> anyh
 pub struct Request {
     pub model: ModelInfo,
     pub api_key: Option<String>,
+    /// Stable across requests to the same conversation, including follow-ups after tool use.
+    pub conversation_id: Option<String>,
     pub system: String,
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,

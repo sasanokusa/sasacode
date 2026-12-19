@@ -195,7 +195,7 @@ async fn run(req: Request, y: Yielder) -> anyhow::Result<()> {
     let model = &req.model;
     let base = model.base_url.as_deref().unwrap_or(OFFICIAL_BASE);
     // Without a key, the Anthropic variables (anthropic provider only), else an `ant auth login` profile.
-    let client = ApiClient::anthropic(
+    let mut client = ApiClient::anthropic(
         req.api_key.as_deref(),
         model.provider == "anthropic",
         base,
@@ -203,6 +203,7 @@ async fn run(req: Request, y: Yielder) -> anyhow::Result<()> {
         model.headers.as_ref(),
         req.fetch.clone(),
     );
+    client.conversation_id.clone_from(&req.conversation_id);
     let official = has_origin(Some(base), OFFICIAL_BASE);
     let known = learned(&js_stringify(&json!([base, model.id])));
     let tools: Vec<Value> = req

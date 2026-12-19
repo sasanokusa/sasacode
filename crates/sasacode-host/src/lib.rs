@@ -2,6 +2,7 @@
 //! language the interface speaks, the providers and models it knows, and the session catalog. Not
 //! part of the core (ai, agent, plugin-api, tools), whose size is kept small (`packages/host`).
 
+mod format;
 pub mod i18n;
 pub mod messages_en;
 pub mod messages_ja;
@@ -10,6 +11,7 @@ pub mod notes;
 pub mod sessions;
 pub mod text;
 
+pub use format::fmt_tokens;
 pub use i18n::*;
 pub use models::*;
 pub use notes::*;

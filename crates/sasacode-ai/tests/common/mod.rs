@@ -187,6 +187,7 @@ pub fn request(model: ModelInfo, fetch: Arc<dyn Fetch>) -> Request {
     Request {
         model,
         api_key: None,
+        conversation_id: None,
         system: String::new(),
         messages: vec![user("x")],
         tools: vec![],
